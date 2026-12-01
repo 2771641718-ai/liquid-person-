@@ -84,22 +84,21 @@
   .widget-zone{ display:flex; justify-content:center; }
   .widget{
     position:relative; width:100%; max-width:360px;
-    background:linear-gradient(160deg,#ffffff,#f2f9fb);
-    border:1px solid var(--c-line); border-radius:22px; overflow:hidden;
-    box-shadow:0 16px 44px rgba(40,110,150,.14);
+    background:transparent;
+    border:none; border-radius:0; overflow:visible;
+    box-shadow:none;
+    display:flex; flex-direction:column; align-items:center;
     transition:transform .5s cubic-bezier(.2,.8,.2,1), opacity .5s, filter .5s;
   }
-  .widget .widget-title{
-    font-size:11px; color:var(--c-sub); letter-spacing:1px;
-    padding:12px 16px 0; display:flex; align-items:center; gap:6px;
-  }
-  .widget .widget-title::before{ content:""; width:7px; height:7px; border-radius:50%; background:#6bd4e8; }
+  /* 无背景板：仅保留液体人主体 */
   .stage{ position:relative; height:300px; display:flex; align-items:flex-end; justify-content:center; }
   #slime{ height:100%; width:auto; display:block; --body:#17c9e6; }
   .bubble-layer{ position:absolute; inset:0; pointer-events:none; overflow:hidden; }
 
   .widget-status{
-    text-align:center; font-size:15px; font-weight:700; padding:0 16px 16px;
+    text-align:center; font-size:11.5px; font-weight:600; padding:4px 12px; margin-bottom:14px;
+    border-radius:20px; background:rgba(255,255,255,.6);
+    border:1px solid rgba(255,255,255,.8); backdrop-filter:blur(4px);
     transition:color .3s;
   }
   .widget-status.ok{ color:#0d8fb3; }
@@ -112,7 +111,7 @@
     opacity:.86; border-radius:16px;
   }
   .widget.float .stage{ height:150px; }
-  .widget.float .widget-status{ font-size:11px; padding-bottom:8px; }
+  .widget.float .widget-status{ font-size:10px; }
   .widget.float .widget-title{ font-size:9px; padding:8px 10px 0; }
 
   /* 静音隐藏 */
@@ -206,6 +205,7 @@
     <button id="viewToggle">悬浮窗模式</button>
     <button id="hideToggle">静音隐藏</button>
     <button id="autoDemo">▶ 自动演示</button>
+    <button id="pipBtn">🪟 悬浮小窗</button>
   </div>
 </header>
 
@@ -214,7 +214,6 @@
   <!-- 小组件 -->
   <section class="widget-zone">
     <div class="widget" id="widget">
-      <div class="widget-title">2×2 桌面小组件 · Widget</div>
       <div class="stage">
         <svg id="slime" viewBox="0 0 200 280" preserveAspectRatio="xMidYMax meet" aria-label="液体人">
           <defs>
@@ -408,6 +407,8 @@
   var demoRunning = false, demoTimer = null;
   var waterT = 0;
   var lastMetric = 0;
+  var bc = null, lastPost = 0;
+  try { bc = new BroadcastChannel("liquid-person"); } catch (e) {}
 
   /* ---------- DOM ---------- */
   var svg = document.getElementById("slime");
@@ -597,6 +598,76 @@
     else { standUp(); demoTimer = setTimeout(function(){ demoStep(0); }, 3200); }
   }
 
+  /* ---------- 悬浮小窗（画中画，退出页面仍存在） ---------- */
+  var pipWindow = null;
+  var pipHTML =
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
+    'html,body{margin:0;height:100%;background:transparent;overflow:hidden;}' +
+    'body{display:flex;align-items:flex-end;justify-content:center;}' +
+    'svg{height:100%;width:auto;display:block;--body:#17c9e6;}' +
+    '</style></head><body>' +
+    '<svg id="s" viewBox="0 0 200 280" preserveAspectRatio="xMidYMax meet">' +
+    '<defs>' +
+    '<filter id="goo" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceGraphic" stdDeviation="10" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" result="g"/><feComposite in="SourceGraphic" in2="g" operator="atop"/></filter>' +
+    '<filter id="blur"><feGaussianBlur stdDeviation="6"/></filter>' +
+    '</defs>' +
+    '<ellipse id="gs" cx="100" cy="250" rx="58" ry="10" fill="rgba(30,85,115,0.16)" filter="url(#blur)"/>' +
+    '<g id="body" filter="url(#goo)"></g>' +
+    '<ellipse id="frost" cx="100" cy="158" rx="72" ry="98" fill="rgba(255,255,255,0.72)" filter="url(#blur)" opacity="0"/>' +
+    '<ellipse id="hl" cx="90" cy="52" rx="9" ry="7" fill="rgba(255,255,255,0.6)"/>' +
+    '<g id="eyes"><ellipse id="eL" cx="90" cy="62" rx="4.5" ry="5.5" fill="#1c2733"/><ellipse id="eR" cx="110" cy="62" rx="4.5" ry="5.5" fill="#1c2733"/></g>' +
+    '<g id="cr" fill="none" stroke="#f2fbff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0"><path d="M97 46 L105 76 L95 102 L107 126"/><path d="M109 92 L100 120 L111 148 L102 172"/><path d="M82 128 L92 154 L82 178"/><path d="M119 56 L110 86 L121 112"/></g>' +
+    '</svg>' +
+    '<script>' +
+    'var NS="http://www.w3.org/2000/svg";' +
+    'var H=[{x:100,y:64,r:30},{x:100,y:102,r:26},{x:100,y:140,r:33},{x:100,y:174,r:38},{x:100,y:204,r:42}];' +
+    'var SL=[{x:100,y:124,r:34},{x:86,y:152,r:40},{x:114,y:172,r:47},{x:100,y:194,r:53},{x:100,y:208,r:58}];' +
+    'var PH={rx:46,ry:10,y:240},PS={rx:78,ry:17,y:248};' +
+    'function clamp(v,a,b){return v<a?a:(v>b?b:v);}function lerp(a,b,t){return a+(b-a)*t;}' +
+    'function hex(h){h=h.slice(1);var n=parseInt(h,16);return{r:n>>16&255,g:n>>8&255,b:n&255};}' +
+    'function rgb(o){return "#"+[o.r,o.g,o.b].map(function(v){return Math.round(clamp(v,0,255)).toString(16).padStart(2,"0");}).join("");}' +
+    'function mix(a,b,t){var A=hex(a),B=hex(b);return rgb({r:lerp(A.r,B.r,t),g:lerp(A.g,B.g,t),b:lerp(A.b,B.b,t)});}' +
+    'function col(s,st){var c=mix("#17c9e6","#b3a373",clamp(s,0,1));return mix(c,"#c8dfef",clamp(st,0,1));}' +
+    'var svg=document.getElementById("s"),body=document.getElementById("body"),circles=[],puddle=document.createElementNS(NS,"ellipse");' +
+    'puddle.setAttribute("fill","var(--body)");puddle.setAttribute("opacity","0.9");body.appendChild(puddle);' +
+    'H.forEach(function(){var c=document.createElementNS(NS,"circle");c.setAttribute("fill","var(--body)");body.appendChild(c);circles.push(c);});' +
+    'var eL=document.getElementById("eL"),eR=document.getElementById("eR"),hl=document.getElementById("hl"),frost=document.getElementById("frost"),cr=document.getElementById("cr"),gs=document.getElementById("gs");' +
+    'var slump=0,target=0,stiff=0,sedentary=0,snap={a:false,p:0,v:0},K=0.16,D=0.34,lastMsg=0,phase=0;' +
+    'var ch=null;try{ch=new BroadcastChannel("liquid-person");ch.onmessage=function(e){if(e.data&&e.data.type==="state"){target=clamp(e.data.slump,0,1);lastMsg=Date.now();}};}catch(err){}' +
+    'setInterval(function(){if(Date.now()-lastMsg<3000)return;phase=(phase+1)%4;if(phase===0){target=0;}else if(phase===1){target=0.85;}else if(phase===2){snap.p=slump;snap.v=0;snap.a=true;target=0;sedentary=0;}else{target=0;}},3000);' +
+    'var last=performance.now();' +
+    'function frame(now){var dt=Math.min(0.05,(now-last)/1000);last=now;' +
+    'if(snap.a){snap.v+=(-snap.p)*K-snap.v*D;snap.p+=snap.v;if(Math.abs(snap.p)<0.0008&&Math.abs(snap.v)<0.0008){snap.a=false;snap.p=0;slump=0;}else slump=snap.p;}else slump+=(target-slump)*0.1;' +
+    'if(slump>0.45){sedentary+=dt;}else{sedentary=Math.max(0,sedentary-dt*2.5);}' +
+    'var t=clamp(sedentary/22,0,1);stiff+=(t-stiff)*0.08;render(slump,stiff);requestAnimationFrame(frame);}' +
+    'function render(s,st){var t=clamp(s,-0.18,1.2),tt=clamp(s,0,1);' +
+    'circles.forEach(function(c,i){c.setAttribute("cx",lerp(H[i].x,SL[i].x,t));c.setAttribute("cy",lerp(H[i].y,SL[i].y,t));c.setAttribute("r",lerp(H[i].r,SL[i].r,t));});' +
+    'puddle.setAttribute("cx",100);puddle.setAttribute("cy",lerp(PH.y,PS.y,tt));puddle.setAttribute("rx",lerp(PH.rx,PS.rx,tt));puddle.setAttribute("ry",lerp(PH.ry,PS.ry,tt));' +
+    'svg.style.setProperty("--body",col(s,st));' +
+    'var hx=lerp(H[0].x,SL[0].x,t),hy=lerp(H[0].y,SL[0].y,t),drop=clamp(Math.max(s,st*0.6),0,1),spread=lerp(9,12.5,tt),eyY=hy+lerp(-2,8,drop),eyRy=lerp(5.5,3,drop),eyRx=lerp(4.5,4,drop),ec=mix("#1c2733","#9cc2d8",clamp(st,0,1));' +
+    'eL.setAttribute("fill",ec);eR.setAttribute("fill",ec);' +
+    'eL.setAttribute("cx",hx-spread);eL.setAttribute("cy",eyY);eL.setAttribute("rx",eyRx);eL.setAttribute("ry",eyRy);' +
+    'eR.setAttribute("cx",hx+spread);eR.setAttribute("cy",eyY);eR.setAttribute("rx",eyRx);eR.setAttribute("ry",eyRy);' +
+    'hl.setAttribute("cx",hx-8);hl.setAttribute("cy",hy-9);' +
+    'frost.setAttribute("opacity",(st*0.55).toFixed(3));cr.setAttribute("opacity",clamp(st,0,1).toFixed(3));gs.setAttribute("rx",lerp(PH.rx,PS.rx,tt)+12);}' +
+    'requestAnimationFrame(frame);' +
+    '<\/script></body></html>';
+
+  var pipBtn = document.getElementById("pipBtn");
+  pipBtn.addEventListener("click", function(){
+    if (!("documentPictureInPicture" in window)){ alert("当前浏览器不支持画中画悬浮窗，请使用 Chrome / Edge 最新版。"); return; }
+    if (pipWindow){ pipWindow.close(); pipWindow = null; pipBtn.classList.remove("on"); pipBtn.textContent = "🪟 悬浮小窗"; return; }
+    documentPictureInPicture.requestWindow({ width: 240, height: 300 }).then(function(win){
+      pipWindow = win;
+      pipBtn.classList.add("on");
+      pipBtn.textContent = "🪟 关闭悬浮窗";
+      win.document.open();
+      win.document.write(pipHTML);
+      win.document.close();
+      win.addEventListener("pagehide", function(){ pipWindow = null; pipBtn.classList.remove("on"); pipBtn.textContent = "🪟 悬浮小窗"; });
+    }).catch(function(e){ alert("无法打开悬浮小窗：" + e.message); });
+  });
+
   /* ---------- 边缘水渍画布 ---------- */
   var water = document.getElementById("water");
   var wctx = water.getContext("2d");
@@ -712,6 +783,7 @@
     var s = snap.active ? snap.pos : slump;
     render(s, stiff);
     updateMetrics(now);
+    if (bc && now - lastPost > 100){ lastPost = now; bc.postMessage({ type:"state", slump: s }); }
     drawWater(waterLevel(s, stiff), waterT);
     waterT += dt;
     requestAnimationFrame(frame);
