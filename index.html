@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#17c9e6">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="液体人">
+<title>液体人 · 智能坐垫坐姿反馈原型</title>
+<style>
+  :root{
+    --c-ink:#1e3a4d;
+    --c-sub:#5b7484;
+    --c-line:#dbe8ef;
+    --c-bg1:#eef5f8;
+    --c-bg2:#e7f0f5;
+    --c-card:#ffffff;
+    --c-cyan:#17c9e6;
+    --c-mud:#b3a373;
+    --c-ice:#c8dfef;
+    --c-accent:#0e9fc9;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; }
+  body{
+    font-family:"PingFang SC","Microsoft YaHei","Segoe UI",system-ui,-apple-system,sans-serif;
+    color:var(--c-ink);
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(23,201,230,.10), transparent 60%),
+      radial-gradient(900px 500px at -10% 20%, rgba(140,190,220,.14), transparent 55%),
+      linear-gradient(180deg,var(--c-bg1),var(--c-bg2));
+    min-height:100vh;
+    padding:26px 30px 60px;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---------- 顶层水渍画布 ---------- */
+  #water{
+    position:fixed; inset:0; width:100vw; height:100vh;
+    pointer-events:none; z-index:9000;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  header.topbar{
+    display:flex; align-items:flex-start; justify-content:space-between;
+    gap:20px; margin-bottom:26px; flex-wrap:wrap;
+  }
+  .brand{ display:flex; gap:14px; align-items:center; }
+  .brand .logo{
+    width:46px; height:46px; border-radius:14px; flex:0 0 auto;
+    display:flex; align-items:center; justify-content:center; font-size:24px;
+    background:linear-gradient(135deg,#17c9e6,#7fd8ec);
+    box-shadow:0 8px 20px rgba(14,159,201,.28);
+  }
+  .brand h1{ font-size:22px; font-weight:700; letter-spacing:.5px; }
+  .brand p{ font-size:12.5px; color:var(--c-sub); margin-top:3px; }
+  .mode-toggles{ display:flex; gap:8px; flex-wrap:wrap; }
+  .mode-toggles button{
+    border:1px solid var(--c-line); background:var(--c-card); color:var(--c-ink);
+    padding:9px 14px; border-radius:10px; font-size:13px; cursor:pointer;
+    transition:.18s; box-shadow:0 2px 6px rgba(30,80,110,.05);
+  }
+  .mode-toggles button:hover{ border-color:var(--c-accent); color:var(--c-accent); }
+  .mode-toggles button.on{ background:var(--c-accent); color:#fff; border-color:var(--c-accent); }
+
+  /* ---------- 主体网格 ---------- */
+  main{
+    display:grid; grid-template-columns:1.7fr 1fr 1.05fr;
+    gap:20px; align-items:start;
+  }
+  .card{
+    background:var(--c-card); border:1px solid var(--c-line);
+    border-radius:18px; padding:20px; box-shadow:0 10px 30px rgba(40,90,120,.08);
+  }
+  .card h2{ font-size:14px; color:var(--c-sub); font-weight:600; margin-bottom:14px; letter-spacing:.5px; }
+  .card h2 .tag{
+    font-size:10px; color:var(--c-accent); border:1px solid #cfeaf2; background:#f2fafc;
+    padding:2px 7px; border-radius:20px; margin-left:8px; vertical-align:1px;
+  }
+
+  /* ---------- 小组件 ---------- */
+  .widget-zone{ display:flex; justify-content:center; }
+  .widget{
+    position:relative; width:100%; max-width:360px;
+    background:linear-gradient(160deg,#ffffff,#f2f9fb);
+    border:1px solid var(--c-line); border-radius:22px; overflow:hidden;
+    box-shadow:0 16px 44px rgba(40,110,150,.14);
+    transition:transform .5s cubic-bezier(.2,.8,.2,1), opacity .5s, filter .5s;
+  }
+  .widget .widget-title{
+    font-size:11px; color:var(--c-sub); letter-spacing:1px;
+    padding:12px 16px 0; display:flex; align-items:center; gap:6px;
+  }
+  .widget .widget-title::before{ content:""; width:7px; height:7px; border-radius:50%; background:#6bd4e8; }
+  .stage{ position:relative; height:300px; display:flex; align-items:flex-end; justify-content:center; }
+  #slime{ height:100%; width:auto; display:block; --body:#17c9e6; }
+  .bubble-layer{ position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+
+  .widget-status{
+    text-align:center; font-size:15px; font-weight:700; padding:0 16px 16px;
+    transition:color .3s;
+  }
+  .widget-status.ok{ color:#0d8fb3; }
+  .widget-status.warn{ color:#9a8b52; }
+  .widget-status.stiff{ color:#6d93ac; }
+
+  /* 悬浮窗模式 */
+  .widget.float{
+    position:fixed; right:20px; bottom:20px; width:176px; z-index:5000;
+    opacity:.86; border-radius:16px;
+  }
+  .widget.float .stage{ height:150px; }
+  .widget.float .widget-status{ font-size:11px; padding-bottom:8px; }
+  .widget.float .widget-title{ font-size:9px; padding:8px 10px 0; }
+
+  /* 静音隐藏 */
+  .widget.collapsed{ transform:scale(.07); opacity:.35; filter:blur(3px); }
+
+  /* ---------- 状态呼吸 / 眨眼 / 气泡 ---------- */
+  .breathe{
+    animation:breathe 3.6s ease-in-out infinite;
+    transform-box:fill-box; transform-origin:50% 100%;
+  }
+  @keyframes breathe{
+    0%,100%{ transform:scale(1,1); }
+    50%{ transform:scale(1.025,.982); }
+  }
+  #eyes{ transform-box:fill-box; transform-origin:50% 50%; animation:blink 5.2s infinite; }
+  @keyframes blink{ 0%,92%,100%{ transform:scaleY(1);} 94%,95%{ transform:scaleY(.1);} }
+  .bubble{
+    position:absolute; bottom:7%; border-radius:50%;
+    background:radial-gradient(circle at 32% 30%, rgba(255,255,255,.95), rgba(140,215,235,.25));
+    box-shadow:0 0 8px rgba(140,220,255,.55); pointer-events:none;
+    animation:bubbleUp 1s ease-out forwards;
+  }
+  @keyframes bubbleUp{
+    0%{ transform:translateY(0) scale(.6); opacity:.9; }
+    100%{ transform:translateY(-150px) scale(1.2); opacity:0; }
+  }
+
+  /* ---------- 控制面板 ---------- */
+  .controls label{ font-size:12.5px; color:var(--c-sub); display:flex; justify-content:space-between; }
+  .controls input[type=range]{ width:100%; margin:10px 0 14px; accent-color:var(--c-accent); }
+  .btn-row{ display:flex; gap:8px; margin-bottom:8px; }
+  .controls button{
+    flex:1; border:1px solid var(--c-line); background:#f7fbfd; color:var(--c-ink);
+    padding:11px 12px; border-radius:11px; font-size:13px; cursor:pointer; transition:.18s;
+  }
+  .controls button:hover{ border-color:var(--c-accent); }
+  .controls button.primary{
+    background:linear-gradient(135deg,#17c9e6,#0e9fc9); color:#fff; border:none;
+    box-shadow:0 8px 18px rgba(14,159,201,.28);
+  }
+  .controls button.primary:hover{ filter:brightness(1.05); }
+  .controls .hint{
+    margin-top:14px; font-size:11.5px; color:#7b94a3; line-height:1.7;
+    background:#f3f9fb; border-radius:10px; padding:10px 12px;
+  }
+  .legend{ margin-top:14px; display:flex; flex-direction:column; gap:8px; }
+  .legend .li{ display:flex; align-items:center; gap:9px; font-size:12px; color:var(--c-sub); }
+  .legend .dot{ width:14px; height:14px; border-radius:50%; flex:0 0 auto; box-shadow:inset 0 -2px 4px rgba(0,0,0,.12); }
+
+  /* ---------- 指标面板 ---------- */
+  .stat-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .stat{ background:#f6fafc; border-radius:12px; padding:11px 12px; }
+  .stat .k{ font-size:10.5px; color:#7b94a3; margin-bottom:4px; }
+  .stat .v{ font-size:17px; font-weight:700; color:var(--c-ink); }
+  .stat .v small{ font-size:11px; font-weight:500; color:#8ba2af; }
+
+  table.ab{ width:100%; border-collapse:collapse; margin-top:14px; font-size:11.5px; }
+  table.ab th, table.ab td{ padding:8px 7px; text-align:center; border-bottom:1px solid var(--c-line); }
+  table.ab th{ color:#7b94a3; font-weight:600; font-size:10.5px; }
+  table.ab td.bad{ color:#c07a6a; }
+  table.ab td.good{ color:#0d8fb3; font-weight:700; }
+
+  /* ---------- 硬件示意图 ---------- */
+  .hardware{ margin-top:22px; }
+  .hardware .card{ overflow:hidden; }
+  .hardware svg{ width:100%; height:auto; display:block; }
+
+  @media (max-width:1080px){
+    main{ grid-template-columns:1fr 1fr; }
+    .widget-zone{ grid-column:1 / -1; }
+  }
+  @media (max-width:640px){
+    body{ padding:18px 16px 50px; }
+    main{ grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="water"></canvas>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">💧</div>
+    <div>
+      <h1>液体人 · Liquid Person</h1>
+      <p>智能坐垫坐姿反馈原型 —— 平静技术 · 形态隐喻 · 无感纠错</p>
+    </div>
+  </div>
+  <div class="mode-toggles">
+    <button id="viewToggle">悬浮窗模式</button>
+    <button id="hideToggle">静音隐藏</button>
+    <button id="autoDemo">▶ 自动演示</button>
+  </div>
+</header>
+
+<main>
+
+  <!-- 小组件 -->
+  <section class="widget-zone">
+    <div class="widget" id="widget">
+      <div class="widget-title">2×2 桌面小组件 · Widget</div>
+      <div class="stage">
+        <svg id="slime" viewBox="0 0 200 280" preserveAspectRatio="xMidYMax meet" aria-label="液体人">
+          <defs>
+            <filter id="goo" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="blur"/>
+              <feColorMatrix in="blur" mode="matrix"
+                values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" result="goo"/>
+              <feComposite in="SourceGraphic" in2="goo" operator="atop"/>
+            </filter>
+            <filter id="softblur" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="6"/>
+            </filter>
+          </defs>
+
+          <!-- 地面阴影 -->
+          <ellipse id="groundShadow" cx="100" cy="250" rx="56" ry="10" fill="rgba(30,85,115,0.16)" filter="url(#softblur)"/>
+
+          <!-- 果冻本体（gooey 合并） -->
+          <g id="blob-body" class="breathe" filter="url(#goo)"></g>
+
+          <!-- 霜冻覆盖（僵硬态） -->
+          <ellipse id="frost" cx="100" cy="158" rx="72" ry="98" fill="rgba(255,255,255,0.72)" filter="url(#softblur)" opacity="0"/>
+
+          <!-- 高光（果冻质感） -->
+          <ellipse id="highlight" cx="90" cy="52" rx="9" ry="7" fill="rgba(255,255,255,0.6)"/>
+
+          <!-- 眼睛 -->
+          <g id="eyes">
+            <ellipse id="eyeL" cx="90" cy="62" rx="4.5" ry="5.5" fill="#1c2733"/>
+            <ellipse id="eyeR" cx="110" cy="62" rx="4.5" ry="5.5" fill="#1c2733"/>
+          </g>
+
+          <!-- 冰裂纹（僵硬态） -->
+          <g id="cracks" fill="none" stroke="#f2fbff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0">
+            <path d="M97 46 L105 76 L95 102 L107 126"/>
+            <path d="M109 92 L100 120 L111 148 L102 172"/>
+            <path d="M82 128 L92 154 L82 178"/>
+            <path d="M119 56 L110 86 L121 112"/>
+            <path d="M88 178 L96 196 L88 210"/>
+          </g>
+        </svg>
+        <div class="bubble-layer" id="bubbleLayer"></div>
+      </div>
+      <div class="widget-status ok" id="widgetStatus">健康挺拔</div>
+    </div>
+  </section>
+
+  <!-- 控制面板 -->
+  <aside class="card controls">
+    <h2>坐姿模拟控制 <span class="tag">仿真坐垫压力</span></h2>
+    <label>坐姿倾斜（0=挺直 / 100=前倾） <span id="slumpVal">0%</span></label>
+    <input type="range" id="slumpSlider" min="0" max="100" value="0">
+    <div class="btn-row">
+      <button id="standBtn" class="primary">🙆 挺直腰板 · 治愈反馈</button>
+    </div>
+    <div class="btn-row">
+      <button id="stiffBtn">🧊 模拟久坐僵硬</button>
+    </div>
+    <div class="hint">
+      把「坐姿倾斜」拉高 → 液体人瘫软；保持前倾一段时间 → 身体结冰开裂；
+      点「挺直腰板」→ 弹簧回弹 + 气泡。鼠标划过屏幕边缘的水渍，水会被“拨开”。
+    </div>
+
+    <h2 style="margin-top:18px;">四种形态 · 色彩语言</h2>
+    <div class="legend">
+      <div class="li"><span class="dot" style="background:#17c9e6;"></span>健康挺拔 —— 深海蓝/荧光青，果冻呼吸</div>
+      <div class="li"><span class="dot" style="background:#b3a373;"></span>瘫软前倾 —— 浑浊暖灰黄，泥浆融化</div>
+      <div class="li"><span class="dot" style="background:#c8dfef;"></span>僵硬干涸 —— 霜白/冰蓝，冰裂停止流动</div>
+      <div class="li"><span class="dot" style="background:linear-gradient(135deg,#17c9e6,#7fd8ec);"></span>治愈反馈 —— 弹簧吸回 + 气泡</div>
+    </div>
+  </aside>
+
+  <!-- 评估指标 -->
+  <section class="card">
+    <h2>可用性评估 <span class="tag">实时模拟值</span></h2>
+    <div class="stat-grid">
+      <div class="stat"><div class="k">当前状态</div><div class="v" id="stateVal">健康挺拔</div></div>
+      <div class="stat"><div class="k">前倾持续</div><div class="v" id="durVal">0:00</div></div>
+      <div class="stat"><div class="k">今日纠正次数</div><div class="v" id="corrVal">0</div></div>
+      <div class="stat"><div class="k">最近响应时间</div><div class="v" id="respVal">—</div></div>
+      <div class="stat"><div class="k">NASA-TLX 认知负荷</div><div class="v" id="nasaVal">30</div></div>
+      <div class="stat"><div class="k">SAM 情绪效价</div><div class="v" id="samVal">7.0</div></div>
+      <div class="stat"><div class="k">SUS 系统可用性</div><div class="v" id="susVal">90</div></div>
+      <div class="stat"><div class="k">弹窗干扰次数</div><div class="v">0<small>（无弹窗）</small></div></div>
+    </div>
+
+    <table class="ab">
+      <thead>
+        <tr><th>指标</th><th>传统App</th><th>液体人</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>打断 / 干扰次数</td><td class="bad">14 次 / 1.5h</td><td class="good">0 次</td></tr>
+        <tr><td>NASA-TLX 认知负荷</td><td class="bad">78</td><td class="good">34</td></tr>
+        <tr><td>SAM 情绪效价</td><td class="bad">2.1</td><td class="good">6.8</td></tr>
+        <tr><td>纠正响应时间</td><td class="bad">45 s</td><td class="good">6 s</td></tr>
+        <tr><td>SUS 评分</td><td class="bad">55</td><td class="good">88</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+</main>
+
+<!-- 概念硬件说明图 -->
+<section class="hardware">
+  <div class="card">
+    <h2>概念硬件说明图 <span class="tag">示意，非实物</span></h2>
+    <svg viewBox="0 0 720 210" role="img" aria-label="坐垫与手机连接示意图">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#7fb4cf"/>
+        </marker>
+      </defs>
+
+      <!-- 坐垫 -->
+      <rect x="30" y="66" width="200" height="52" rx="24" fill="#e9f3f8" stroke="#bcd4e0" stroke-width="1.5"/>
+      <g fill="#8fc3d8">
+        <circle cx="58" cy="84" r="3"/><circle cx="80" cy="84" r="3"/><circle cx="102" cy="84" r="3"/><circle cx="124" cy="84" r="3"/><circle cx="146" cy="84" r="3"/><circle cx="168" cy="84" r="3"/><circle cx="190" cy="84" r="3"/><circle cx="212" cy="84" r="3"/>
+        <circle cx="58" cy="100" r="3"/><circle cx="80" cy="100" r="3"/><circle cx="102" cy="100" r="3"/><circle cx="124" cy="100" r="3"/><circle cx="146" cy="100" r="3"/><circle cx="168" cy="100" r="3"/><circle cx="190" cy="100" r="3"/><circle cx="212" cy="100" r="3"/>
+      </g>
+      <text x="130" y="146" text-anchor="middle" font-size="13" fill="#5b7484">智能压力感应坐垫</text>
+      <text x="130" y="162" text-anchor="middle" font-size="11" fill="#8ba2af">压力传感器阵列 · 坐姿分布采集</text>
+
+      <!-- 蓝牙连接 -->
+      <line x1="232" y1="92" x2="330" y2="92" stroke="#7fb4cf" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#arrow)"/>
+      <text x="282" y="76" text-anchor="middle" font-size="11" fill="#5b7484">蓝牙 BLE</text>
+      <text x="282" y="112" text-anchor="middle" font-size="10.5" fill="#8ba2af">实时传输</text>
+
+      <!-- 手机 -->
+      <rect x="344" y="44" width="74" height="126" rx="13" fill="#ffffff" stroke="#c6d8e2" stroke-width="1.5"/>
+      <rect x="350" y="52" width="62" height="66" rx="8" fill="#f2f9fb" stroke="#d7e7ee"/>
+      <!-- 手机里的迷你液体人 -->
+      <g>
+        <ellipse cx="381" cy="108" rx="17" ry="4" fill="rgba(30,85,115,0.12)"/>
+        <ellipse cx="378" cy="92" rx="9" ry="8" fill="#17c9e6"/>
+        <ellipse cx="384" cy="84" rx="11" ry="10" fill="#17c9e6"/>
+        <circle cx="380" cy="66" r="9" fill="#17c9e6"/>
+        <circle cx="377" cy="65" r="1.8" fill="#12313f"/>
+        <circle cx="384" cy="65" r="1.8" fill="#12313f"/>
+      </g>
+      <text x="381" y="192" text-anchor="middle" font-size="13" fill="#5b7484">手机端桌面小组件</text>
+      <text x="381" y="206" text-anchor="middle" font-size="11" fill="#8ba2af">液体人 · 形态隐喻反馈</text>
+
+      <!-- 人 -->
+      <g>
+        <circle cx="600" cy="66" r="17" fill="none" stroke="#bcd4e0" stroke-width="2"/>
+        <line x1="600" y1="84" x2="600" y2="150" stroke="#bcd4e0" stroke-width="3" stroke-linecap="round"/>
+        <line x1="600" y1="150" x2="574" y2="178" stroke="#bcd4e0" stroke-width="3" stroke-linecap="round"/>
+        <line x1="600" y1="150" x2="626" y2="178" stroke="#bcd4e0" stroke-width="3" stroke-linecap="round"/>
+        <line x1="600" y1="104" x2="574" y2="126" stroke="#bcd4e0" stroke-width="3" stroke-linecap="round"/>
+        <line x1="600" y1="104" x2="626" y2="126" stroke="#bcd4e0" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <text x="600" y="200" text-anchor="middle" font-size="12" fill="#8ba2af">用户余光感知 · 无感纠错</text>
+    </svg>
+  </div>
+</section>
+
+<script>
+(function(){
+  "use strict";
+  var NS = "http://www.w3.org/2000/svg";
+
+  /* ---------- 配色与形态关键帧 ---------- */
+  var C_HEALTHY = "#17c9e6", C_SLUMPED = "#b3a373", C_STIFF = "#c8dfef";
+  var STIFF_TIME = 22;          // 持续前倾多少秒后结冰（演示可缩短）
+  var K = 0.16, DAMP = 0.34;    // 弹簧参数（欠阻尼 → 过冲回弹）
+
+  var HEALTHY = [
+    {x:100, y:64,  r:30},
+    {x:100, y:102, r:26},
+    {x:100, y:140, r:33},
+    {x:100, y:174, r:38},
+    {x:100, y:204, r:42}
+  ];
+  var SLUMPED = [
+    {x:100, y:124, r:34},
+    {x:86,  y:152, r:40},
+    {x:114, y:172, r:47},
+    {x:100, y:194, r:53},
+    {x:100, y:208, r:58}
+  ];
+  var PUDDLE_H = {x:100, y:240, rx:46, ry:10};
+  var PUDDLE_S = {x:100, y:248, rx:78, ry:17};
+
+  /* ---------- 状态 ---------- */
+  var slump = 0, targetSlump = 0;   // 前倾瘫软 0..1
+  var stiff = 0, stiffTarget = 0;   // 僵硬 0..1
+  var sedentary = 0;                // 前倾累计秒数
+  var forceStiff = false;
+  var snap = {active:false, pos:0, vel:0};
+  var corrections = 0, lastResponseMs = 0, slumpStartTime = null;
+  var demoRunning = false, demoTimer = null;
+  var waterT = 0;
+  var lastMetric = 0;
+
+  /* ---------- DOM ---------- */
+  var svg = document.getElementById("slime");
+  var bodyGroup = document.getElementById("blob-body");
+  var puddle = document.createElementNS(NS, "ellipse");
+  var circleEls = [];
+  var eyeL = document.getElementById("eyeL"), eyeR = document.getElementById("eyeR");
+  var highlight = document.getElementById("highlight");
+  var frost = document.getElementById("frost");
+  var cracks = document.getElementById("cracks");
+  var groundShadow = document.getElementById("groundShadow");
+
+  puddle.setAttribute("fill", "var(--body)");
+  puddle.setAttribute("opacity", "0.9");
+  bodyGroup.appendChild(puddle);
+  HEALTHY.forEach(function(){
+    var c = document.createElementNS(NS, "circle");
+    c.setAttribute("fill", "var(--body)");
+    bodyGroup.appendChild(c);
+    circleEls.push(c);
+  });
+
+  var widget = document.getElementById("widget");
+  var widgetStatus = document.getElementById("widgetStatus");
+  var slider = document.getElementById("slumpSlider");
+  var slumpVal = document.getElementById("slumpVal");
+  var stateVal = document.getElementById("stateVal");
+  var durVal = document.getElementById("durVal");
+  var corrVal = document.getElementById("corrVal");
+  var respVal = document.getElementById("respVal");
+  var nasaVal = document.getElementById("nasaVal");
+  var samVal = document.getElementById("samVal");
+  var susVal = document.getElementById("susVal");
+  var bubbleLayer = document.getElementById("bubbleLayer");
+
+  /* ---------- 工具 ---------- */
+  function clamp(v, a, b){ return v < a ? a : (v > b ? b : v); }
+  function lerp(a, b, t){ return a + (b - a) * t; }
+  function hexRgb(h){ h = h.replace("#",""); if(h.length===3) h = h.split("").map(function(c){return c+c;}).join(""); var n=parseInt(h,16); return {r:n>>16&255, g:n>>8&255, b:n&255}; }
+  function rgbHex(o){ return "#" + [o.r,o.g,o.b].map(function(v){ return Math.round(clamp(v,0,255)).toString(16).padStart(2,"0"); }).join(""); }
+  function mix(c1, c2, t){ var a=hexRgb(c1), b=hexRgb(c2); return rgbHex({r:lerp(a.r,b.r,t), g:lerp(a.g,b.g,t), b:lerp(a.b,b.b,t)}); }
+
+  function bodyColor(s, st){
+    var c = mix(C_HEALTHY, C_SLUMPED, clamp(s,0,1));
+    return mix(c, C_STIFF, clamp(st,0,1));
+  }
+
+  function blobParams(s){
+    var t = clamp(s, -0.18, 1.2);
+    var cir = HEALTHY.map(function(h, i){
+      var d = SLUMPED[i];
+      return { x:lerp(h.x,d.x,t), y:lerp(h.y,d.y,t), r:lerp(h.r,d.r,t) };
+    });
+    var tt = clamp(t, 0, 1);
+    return {
+      circles: cir,
+      puddle: { x:PUDDLE_H.x, y:lerp(PUDDLE_H.y,PUDDLE_S.y,tt), rx:lerp(PUDDLE_H.rx,PUDDLE_S.rx,tt), ry:lerp(PUDDLE_H.ry,PUDDLE_S.ry,tt) }
+    };
+  }
+
+  /* ---------- 渲染 ---------- */
+  function render(s, st){
+    var p = blobParams(s);
+    p.circles.forEach(function(c, i){
+      circleEls[i].setAttribute("cx", c.x);
+      circleEls[i].setAttribute("cy", c.y);
+      circleEls[i].setAttribute("r", c.r);
+    });
+    puddle.setAttribute("cx", p.puddle.x);
+    puddle.setAttribute("cy", p.puddle.y);
+    puddle.setAttribute("rx", p.puddle.rx);
+    puddle.setAttribute("ry", p.puddle.ry);
+    groundShadow.setAttribute("rx", p.puddle.rx + 12);
+    groundShadow.setAttribute("ry", p.puddle.ry + 4);
+
+    svg.style.setProperty("--body", bodyColor(s, st));
+
+    var head = p.circles[0];
+    var droop = clamp(Math.max(s, st*0.6), 0, 1);
+    var spread = lerp(9, 12.5, clamp(s,0,1));
+    var eyY = head.y + lerp(-2, 8, droop);
+    var eyRy = lerp(5.5, 3.0, droop);
+    var eyRx = lerp(4.5, 4.0, droop);
+    var eyeCol = mix("#1c2733", "#9cc2d8", clamp(st,0,1));
+    [eyeL, eyeR].forEach(function(e){ e.setAttribute("fill", eyeCol); });
+    eyeL.setAttribute("cx", head.x - spread); eyeL.setAttribute("cy", eyY); eyeL.setAttribute("rx", eyRx); eyeL.setAttribute("ry", eyRy);
+    eyeR.setAttribute("cx", head.x + spread); eyeR.setAttribute("cy", eyY); eyeR.setAttribute("rx", eyRx); eyeR.setAttribute("ry", eyRy);
+
+    highlight.setAttribute("cx", head.x - 8);
+    highlight.setAttribute("cy", head.y - 9);
+    highlight.setAttribute("rx", lerp(8, 10, clamp(s,0,1)));
+    highlight.setAttribute("ry", lerp(6, 7, clamp(s,0,1)));
+
+    frost.setAttribute("opacity", (st * 0.55).toFixed(3));
+    cracks.setAttribute("opacity", clamp(st,0,1).toFixed(3));
+    bodyGroup.style.animationPlayState = st > 0.5 ? "paused" : "running";
+  }
+
+  /* ---------- 状态文案 ---------- */
+  function stateLabel(){
+    if (stiff > 0.5) return "僵硬干涸";
+    if (slump > 0.6) return "瘫软前倾";
+    if (slump > 0.25) return "轻微前倾";
+    return "健康挺拔";
+  }
+  function stateClass(){
+    if (stiff > 0.5) return "stiff";
+    if (slump > 0.45) return "warn";
+    return "ok";
+  }
+  function fmtTime(sec){
+    var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  /* ---------- 行为 ---------- */
+  function setSlump(v){ targetSlump = clamp(v, 0, 1); slider.value = Math.round(v*100); }
+  function standUp(){
+    if (slumpStartTime != null){
+      lastResponseMs = performance.now() - slumpStartTime;
+      slumpStartTime = null;
+    }
+    if (slump > 0.2) corrections++;
+    snap.pos = slump; snap.vel = 0; snap.active = true;
+    targetSlump = 0; forceStiff = false; sedentary = 0;
+    spawnBubbles();
+  }
+  function spawnBubbles(){
+    for (var i = 0; i < 7; i++){
+      var b = document.createElement("span");
+      b.className = "bubble";
+      b.style.left = (36 + Math.random()*28) + "%";
+      var d = 6 + Math.random()*8;
+      b.style.width = d + "px"; b.style.height = d + "px";
+      b.style.animationDelay = (Math.random()*0.4) + "s";
+      b.style.animationDuration = (0.9 + Math.random()*0.7) + "s";
+      bubbleLayer.appendChild(b);
+      b.addEventListener("animationend", function(){ b.remove(); });
+    }
+  }
+
+  function waterLevel(s, st){ return clamp(clamp(s,0,1)*0.8 + st*0.35, 0, 1); }
+
+  /* ---------- 事件 ---------- */
+  slider.addEventListener("input", function(){
+    setSlump(slider.value / 100);
+    if (demoRunning) stopDemo();
+  });
+  document.getElementById("standBtn").addEventListener("click", function(){
+    standUp();
+    if (demoRunning) stopDemo();
+  });
+  document.getElementById("stiffBtn").addEventListener("click", function(){
+    forceStiff = true; sedentary = STIFF_TIME; setSlump(0.45);
+    if (demoRunning) stopDemo();
+  });
+  document.getElementById("viewToggle").addEventListener("click", function(){
+    widget.classList.toggle("float");
+    this.classList.toggle("on");
+  });
+  document.getElementById("hideToggle").addEventListener("click", function(){
+    widget.classList.toggle("collapsed");
+    this.classList.toggle("on");
+  });
+  var autoDemoBtn = document.getElementById("autoDemo");
+  autoDemoBtn.addEventListener("click", function(){
+    if (demoRunning) stopDemo(); else runDemo();
+  });
+
+  function runDemo(){
+    demoRunning = true;
+    autoDemoBtn.textContent = "⏹ 停止演示";
+    autoDemoBtn.classList.add("on");
+    demoStep(0);
+  }
+  function stopDemo(){
+    demoRunning = false;
+    if (demoTimer) clearTimeout(demoTimer);
+    autoDemoBtn.textContent = "▶ 自动演示";
+    autoDemoBtn.classList.remove("on");
+    setSlump(0); forceStiff = false;
+  }
+  function demoStep(i){
+    if (!demoRunning) return;
+    if (i === 0){ setSlump(0); forceStiff = false; demoTimer = setTimeout(function(){ demoStep(1); }, 2600); }
+    else if (i === 1){ setSlump(0.85); demoTimer = setTimeout(function(){ demoStep(2); }, 7200); }
+    else { standUp(); demoTimer = setTimeout(function(){ demoStep(0); }, 3200); }
+  }
+
+  /* ---------- 边缘水渍画布 ---------- */
+  var water = document.getElementById("water");
+  var wctx = water.getContext("2d");
+  var mouse = {x:-9999, y:-9999, active:false};
+  function sizeWater(){
+    var dpr = window.devicePixelRatio || 1;
+    water.width = window.innerWidth * dpr;
+    water.height = window.innerHeight * dpr;
+    water.style.width = window.innerWidth + "px";
+    water.style.height = window.innerHeight + "px";
+    wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  sizeWater();
+  window.addEventListener("resize", sizeWater);
+  window.addEventListener("mousemove", function(e){ mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; });
+  window.addEventListener("mouseleave", function(){ mouse.active = false; });
+  // 触摸设备（手机/平板）
+  window.addEventListener("touchstart", function(e){ if(e.touches[0]){ mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY; mouse.active = true; } }, {passive:true});
+  window.addEventListener("touchmove", function(e){ if(e.touches[0]){ mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY; mouse.active = true; } }, {passive:true});
+  window.addEventListener("touchend", function(){ mouse.active = false; });
+
+  function drawWater(level, t){
+    var W = window.innerWidth, H = window.innerHeight;
+    wctx.clearRect(0, 0, W, H);
+    if (level < 0.02) return;
+    var inset = 24 + 36 * level;
+    var amp = 7 + 7 * level;
+
+    wctx.beginPath();
+    wctx.rect(0, 0, W, H);
+    // 内沿波浪边界
+    var step = 14;
+    wctx.moveTo(inset + Math.sin(t*2)*amp, inset + Math.cos(t*2)*amp*0.5);
+    for (var x = inset; x <= W - inset; x += step) wctx.lineTo(x, inset + Math.sin(x*0.035 + t*2)*amp);
+    for (var y = inset; y <= H - inset; y += step) wctx.lineTo(W - inset + Math.sin(y*0.035 + t*3)*amp, y);
+    for (x = W - inset; x >= inset; x -= step) wctx.lineTo(x, H - inset + Math.sin(x*0.035 + t*4)*amp);
+    for (y = H - inset; y >= inset; y -= step) wctx.lineTo(inset + Math.sin(y*0.035 + t*5)*amp, y);
+    wctx.closePath();
+    wctx.fillStyle = "rgb(96,150,185)";
+    wctx.globalAlpha = 0.10 * level;
+    wctx.fill("evenodd");
+    wctx.globalAlpha = 1;
+
+    // 鼠标拨水：抹开 + 边缘水脊
+    if (mouse.active){
+      var mx = mouse.x, my = mouse.y, R = 108;
+      var g = wctx.createRadialGradient(mx, my, 0, mx, my, R);
+      g.addColorStop(0, "rgba(0,0,0,0.92)");
+      g.addColorStop(0.55, "rgba(0,0,0,0.5)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      wctx.save();
+      wctx.globalCompositeOperation = "destination-out";
+      wctx.fillStyle = g;
+      wctx.beginPath(); wctx.arc(mx, my, R, 0, Math.PI*2); wctx.fill();
+      wctx.restore();
+
+      wctx.save();
+      wctx.globalCompositeOperation = "source-over";
+      wctx.globalAlpha = 0.12 * level;
+      wctx.strokeStyle = "rgb(70,130,170)";
+      wctx.lineWidth = 3;
+      wctx.beginPath(); wctx.arc(mx, my, R*0.9, 0, Math.PI*2); wctx.stroke();
+      wctx.restore();
+    }
+  }
+
+  /* ---------- 指标刷新 ---------- */
+  function updateMetrics(now){
+    if (now - lastMetric < 200) return;
+    lastMetric = now;
+    var label = stateLabel();
+    widgetStatus.textContent = label;
+    widgetStatus.className = "widget-status " + stateClass();
+    stateVal.textContent = label;
+    durVal.textContent = fmtTime(sedentary);
+    corrVal.textContent = corrections;
+    respVal.textContent = lastResponseMs ? Math.round(lastResponseMs) + " ms" : "—";
+    nasaVal.textContent = Math.round(clamp(30 + slump*40 + stiff*35, 0, 100));
+    samVal.textContent = (clamp(7 - slump*3.5 - stiff*2, 1, 7)).toFixed(1);
+    susVal.textContent = Math.round(clamp(90 - slump*8 - stiff*12, 40, 95));
+  }
+
+  /* ---------- 主循环 ---------- */
+  var lastT = performance.now();
+  function update(dt){
+    if (snap.active){
+      snap.vel += (-snap.pos) * K - snap.vel * DAMP;
+      snap.pos += snap.vel;
+      if (Math.abs(snap.pos) < 0.0008 && Math.abs(snap.vel) < 0.0008){
+        snap.active = false; snap.pos = 0; slump = 0;
+      } else {
+        slump = snap.pos;
+      }
+    } else {
+      slump += (targetSlump - slump) * 0.10;
+    }
+
+    if (slump > 0.45){
+      sedentary += dt;
+      if (slumpStartTime == null) slumpStartTime = performance.now();
+    } else {
+      sedentary = Math.max(0, sedentary - dt * 2.5);
+      if (slump < 0.3) slumpStartTime = null;
+    }
+    var autoStiff = clamp(sedentary / STIFF_TIME, 0, 1);
+    var t = Math.max(autoStiff, forceStiff ? 1 : 0);
+    stiff += (t - stiff) * 0.08;
+  }
+
+  function frame(now){
+    var dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    update(dt);
+    var s = snap.active ? snap.pos : slump;
+    render(s, stiff);
+    updateMetrics(now);
+    drawWater(waterLevel(s, stiff), waterT);
+    waterT += dt;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
